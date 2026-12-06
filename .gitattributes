@@ -1,2 +1,10 @@
 # Shell scripts must keep LF endings: CRLF breaks the shebang on Linux/macOS runners.
 *.sh text eol=lf
+
+# Patch files must keep LF endings too: `git apply` requires the line endings to
+# match the target source, and a CRLF patch fails against an LF file with
+# "error: patch failed" even when the code it targets is unchanged.
+#
+# This is easy to hit on Windows, where `core.autocrlf` rewrites the patch on
+# checkout. The libplacebo patches failed that way until they were normalised.
+*.patch text eol=lf

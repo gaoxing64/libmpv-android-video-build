@@ -117,6 +117,41 @@ fi
 check "stats.lua" "display-stats-toggle" "display-stats-toggle"
 check "stats.lua" "display-page-1-toggle" "display-page-1-toggle"
 
+# libmpv.so must carry libvulkan.so in its NEEDED entries.
+#
+# mpv's Vulkan symbols (vkCreateAndroidSurfaceKHR / vkEnumeratePhysicalDevices /
+# vkGetInstanceProcAddr / vkGetPhysicalDeviceProperties2 /
+# vkGetPhysicalDeviceQueueFamilyProperties2) are referenced by the *static*
+# libplacebo.a, not by libmpv's own object files. meson adds -Wl,--as-needed
+# under --prefer-static, so the linker may drop libvulkan.so as "unused",
+# leaving those symbols undefined. The library then still builds and passes
+# every string scan above, but Android refuses to load it:
+#   java.lang.UnsatisfiedLinkError: dlopen failed: failed to link libmpv.so
+#
+# Detecting that case needs care: a *good* artifact also has those vk* symbols
+# undefined (they are resolved by libvulkan.so at load time), so "vk symbols are
+# undefined" is not a usable signal on its own. What separates them is whether
+# libvulkan.so is in NEEDED at all.
+#
+# To tell a Vulkan build that lost libvulkan from a genuinely non-Vulkan build,
+# look for `vkCreateAndroidSurfaceKHR` in the binary: mpv only emits that string
+# when its Android Vulkan context code is compiled in.
+#
+# Only meaningful for ELF binaries; skip for the Darwin dylib tree.
+if [ -f "$binary" ] && command -v readelf >/dev/null 2>&1; then
+	if readelf -d "$binary" 2>/dev/null | grep -q 'NEEDED.*libvulkan'; then
+		printf '  [PASS] %-42s %s\n' "libvulkan.so" "NEEDED dependency"
+	elif has "vkCreateAndroidSurfaceKHR"; then
+		printf '  [FAIL] %-42s %s\n' "libvulkan.so" "NEEDED dependency" >&2
+		echo "        libmpv.so has Vulkan code but no libvulkan.so in NEEDED:" >&2
+		echo "        vk* symbols stay undefined and Android dlopen fails." >&2
+		echo "        Check that mpv.sh passes -Dc_link_args=-Wl,--no-as-needed." >&2
+		failures=$((failures + 1))
+	else
+		printf '  [SKIP] %-42s %s\n' "libvulkan.so" "not a Vulkan-enabled ELF build"
+	fi
+fi
+
 if [ -n "$config_log" ]; then
 	if [ ! -f "$config_log" ]; then
 		echo "ERROR: configure log not found: $config_log" >&2

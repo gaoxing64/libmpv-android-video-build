@@ -1,12 +1,20 @@
 #!/bin/bash
 
 # --------------------------------------------------
-
-if [ ! -f "deps" ]; then
-  sudo rm -r deps
-fi
-if [ ! -f "prefix" ]; then
-  sudo rm -r prefix
+#
+# 清理上一次构建的中间产物。
+#
+# 原实现是 `if [ ! -f "deps" ]; then sudo rm -r deps; fi`：deps/prefix 是**目录**，
+# 而 `-f` 只对普通文件为真，所以 `! -f` 恒成立 → 每次构建都无条件删掉 deps 与
+# prefix。CI 里这无所谓（每次都是全新容器），但本地增量构建会被它清空全部依赖，
+# 只能重新下载。
+#
+# 现在改为显式开关：
+#   - 默认**保留** deps/prefix（增量构建，复用已下载依赖与已编译产物）
+#   - CLEAN_BUILD=1 时才清理（等价于 CI 那种从零开始的行为）
+if [ "${CLEAN_BUILD:-0}" = "1" ]; then
+  echo "CLEAN_BUILD=1：清理 deps 与 prefix"
+  rm -rf deps prefix
 fi
 
 ./download.sh
